@@ -69,19 +69,23 @@ export function printMessages(msgs) {
 async function tailUntil({ ownName, waitMs }) {
   return new Promise((resolve) => {
     let done = false
+    // The watcher's first poll runs while it is being created, so a message
+    // already waiting calls finish() before `handle` is assigned.
+    let handle = null
     const finish = () => {
       if (done) return
       done = true
-      handle.close()
+      handle?.close()
       clearTimeout(timer)
       resolve()
     }
     const timer = setTimeout(finish, waitMs)
-    const handle = createResilientWatcher({
+    handle = createResilientWatcher({
       ownName,
       persistent: false,
       onMessages: (msgs) => { printMessages(msgs); finish() },
     })
+    if (done) handle.close()
   })
 }
 

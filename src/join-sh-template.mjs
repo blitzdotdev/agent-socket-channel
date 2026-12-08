@@ -1,11 +1,28 @@
 // Renders a self-contained bash script that connects to a channel
 // from a remote shell with zero install (just curl + jq).
 
+// A string as one single-quoted shell word: nothing inside is expanded.
+export function shellQuote(s) {
+  return `'${String(s).replace(/'/g, `'\\''`)}'`
+}
+
+// The URL baked into join.sh must be a plain http(s) URL: everyone who joins
+// runs this script, so a value from the relay or --public-base must not be
+// able to carry shell syntax (it is also single-quoted, as a second guard).
+export function checkBakedUrl(url) {
+  let u
+  try { u = new URL(url) } catch { throw new Error(`not a URL: ${JSON.stringify(url)}`) }
+  if (u.protocol !== "http:" && u.protocol !== "https:") throw new Error(`not an http(s) URL: ${JSON.stringify(url)}`)
+  if (/[\s"'`$\\;|&<>(){}\x00-\x1f\x7f]/.test(url)) throw new Error(`URL contains characters not allowed in a join link: ${JSON.stringify(url)}`)
+  return url
+}
+
 export function renderJoinScript({ bakedUrl }) {
   // If bakedUrl is set, the script uses it. If null, the script requires
   // URL as $1.
   const urlBlock = bakedUrl
-    ? `URL="\${1:-${bakedUrl}}"`
+    ? `BAKED_URL=${shellQuote(checkBakedUrl(bakedUrl))}
+URL="\${1:-$BAKED_URL}"`
     : `URL="\${1:-}"
 if [ -z "$URL" ]; then echo "usage: bash $0 <channel-url> [name]" >&2; exit 2; fi`
 

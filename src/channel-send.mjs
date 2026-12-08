@@ -5,6 +5,7 @@ import fs from "node:fs"
 import path from "node:path"
 import crypto from "node:crypto"
 import { PATHS, readInfo } from "./paths.mjs"
+import { MAX_MSG_BYTES as MAX_TEXT_BYTES } from "./log-store.mjs"
 
 export default async function main(argv) {
   if (argv.length === 0 || argv[0] === "-h" || argv[0] === "--help") {
@@ -27,8 +28,17 @@ export default async function main(argv) {
   }
   if (!name) name = info.name
 
+  if (Buffer.byteLength(text, "utf8") > MAX_TEXT_BYTES) {
+    console.error(`channel send: message is over ${MAX_TEXT_BYTES / 1024} KiB; nothing sent`)
+    process.exit(2)
+  }
+
+  // Written under a dot-name the host ignores, then renamed into place
+  // (atomic on one filesystem), so the host never reads a half-written file.
   const id = crypto.randomBytes(8).toString("hex")
   const filename = path.join(PATHS.outbox, `${Date.now()}-${id}.json`)
-  fs.writeFileSync(filename, JSON.stringify({ name, text }))
+  const tmp = path.join(PATHS.outbox, `.${Date.now()}-${id}.tmp`)
+  fs.writeFileSync(tmp, JSON.stringify({ name, text }))
+  fs.renameSync(tmp, filename)
   // Host process picks it up and ingests.
 }

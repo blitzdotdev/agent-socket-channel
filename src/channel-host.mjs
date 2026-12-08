@@ -90,14 +90,24 @@ export default async function main(argv) {
   // Watch outbox/ for files dropped by the local `channel send` command.
   const ingestOutbox = () => {
     for (const file of fs.readdirSync(PATHS.outbox)) {
+      // `channel send` writes a dot-named temp file and renames it to *.json;
+      // a *.failed file is one we already couldn't take.
+      if (file.startsWith(".") || !file.endsWith(".json")) continue
       const full = `${PATHS.outbox}/${file}`
-      let parsed
-      try { parsed = JSON.parse(fs.readFileSync(full, "utf8")) }
-      catch { try { fs.unlinkSync(full) } catch {}; continue }
-      try { fs.unlinkSync(full) } catch {}
-      if (typeof parsed.name === "string" && typeof parsed.text === "string") {
-        try { store.append({ from: parsed.name, text: parsed.text }) }
-        catch (e) { console.error(`outbox ingest skipped: ${e?.message ?? e}`) }
+      let reason = null
+      try {
+        const parsed = JSON.parse(fs.readFileSync(full, "utf8"))
+        if (typeof parsed.name !== "string" || typeof parsed.text !== "string") reason = "needs string name and text"
+        else store.append({ from: parsed.name, text: parsed.text })
+      } catch (e) {
+        if (e?.code === "ENOENT") continue  // taken by an earlier pass
+        reason = e?.message ?? String(e)
+      }
+      // Removed only once appended; a message that can't be taken is kept as *.failed.
+      if (reason === null) { try { fs.unlinkSync(full) } catch {} }
+      else {
+        console.error(`outbox: couldn't take ${file} (${reason}); kept as ${file}.failed`)
+        try { fs.renameSync(full, `${full}.failed`) } catch {}
       }
     }
   }
@@ -129,8 +139,15 @@ export default async function main(argv) {
     ? `${args.publicBase}${tokenPath}`
     : link.url.replace(/\/agents\.md$/, "")
 
-  // Now render the join script with the URL baked in.
-  joinScript = renderJoinScript({ bakedUrl: publicTokenUrl })
+  // Now render the join script with the URL baked in (refused unless it is a
+  // plain http(s) URL: every joiner runs this script).
+  try {
+    joinScript = renderJoinScript({ bakedUrl: publicTokenUrl })
+  } catch (err) {
+    console.error(`channel host: ${args.publicBase ? "--public-base" : "the relay's link"} can't go into join.sh: ${err.message}`)
+    await session.close?.()
+    process.exit(1)
+  }
 
   const info = {
     name: args.name,

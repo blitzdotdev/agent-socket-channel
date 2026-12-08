@@ -2,7 +2,7 @@
 // and last-activity tracking. No I/O — host module wires fs + WS around it.
 
 const MAX_ENTRIES   = 1000
-const MAX_MSG_BYTES = 64 * 1024
+export const MAX_MSG_BYTES = 64 * 1024
 const SCROLLBACK    = 50
 const RECV_BATCH    = 200
 const PEER_TTL_MS   = 5 * 60 * 1000   // who's considered "around" for /peers
